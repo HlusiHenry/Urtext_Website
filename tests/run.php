@@ -1,0 +1,55 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/../src/Db.php';
+require __DIR__ . '/../src/Morphology.php';
+require __DIR__ . '/../src/Search.php';
+$bad = 0;
+function check(string $name, bool $ok): void { global $bad; echo ($ok ? 'OK     ' : 'FEHLER '), "$name\n"; if (!$ok) $bad++; }
+$n = fn(string $b, int $c, int $v) => (int)rows('SELECT COUNT(*) n FROM words w JOIN verses v ON v.id=w.verse_id JOIN books b ON b.id=v.book_id WHERE b.code=? AND v.chapter=? AND v.verse=?', [$b, $c, $v])[0]['n'];
+check('Joh 1,1 hat 17 Wörter', $n('joh', 1, 1) === 17);
+check('Joh 3,16 hat 25 Wörter', $n('joh', 3, 16) === 25);
+check('Mt 17,21 steht nicht im Urtext', $n('mt', 17, 21) === 0);
+check('27 Bücher mit Urtext', (int)rows('SELECT COUNT(DISTINCT book_id) n FROM verses')[0]['n'] === 27);
+check('27 Bücher mit Luther', (int)rows('SELECT COUNT(DISTINCT book_id) n FROM verse_texts')[0]['n'] === 27);
+$unknown = array_filter(rows('SELECT DISTINCT morph_code m FROM words'), fn($r) => morph_de($r['m']) === null);
+check('Grammatik-Codes bekannt ' . implode(' ', array_column($unknown, 'm')), !$unknown);
+$nolex = rows('SELECT DISTINCT strong FROM words WHERE strong NOT IN (SELECT strong FROM lexicon)');
+check('Lexikon vollständig ' . implode(' ', array_column($nolex, 'strong')), !$nolex);
+check('Stelle Joh 3,16', reference('Joh 3,16') === ['joh', 3, 16]);
+check('Stelle 1. Kor 13', reference('1. Kor 13') === ['1kor', 13, null]);
+check('Stelle Römer 8:1', reference('Römer 8:1') === ['roem', 8, 1]);
+check('Kapitel außerhalb', reference('Joh 99') === null);
+check('Griechisch ohne Akzente', in_array('G0026', array_column(search('αγαπη', 1)['words'], 'strong'), true));
+check('Umschrift', in_array('G0026', array_column(search('agape', 1)['words'], 'strong'), true));
+check('Strong G26', search('G26', 1) === ['go' => 'wort/G0026']);
+check('Deutsches Wort', search('Liebe', 1)['total'] > 0);
+check('Alle Grundformen ohne Akzente', !array_filter(rows('SELECT lemma FROM lexicon'), fn($r) => preg_match('/[\x{1F00}-\x{1FFF}\x{0386}-\x{0390}\x{03AA}-\x{03B0}\x{03CA}-\x{03CE}]/u', fold($r['lemma']))));
+foreach (['elb1905', 'menge', 'textbibel'] as $t) {
+    check("$t: 27 Bücher", (int)rows('SELECT COUNT(DISTINCT book_id) n FROM verse_texts WHERE book_id<100 AND tr=?', [$t], 'uebersetzungen')[0]['n'] === 27);
+    check("$t: Joh 3,16 vorhanden", str_contains(german($t, 4, 3, 16)[0]['text'] ?? '', 'Welt'));
+    $have = array_flip(array_column(rows("SELECT book_id||'.'||chapter||'.'||verse k FROM verse_texts WHERE tr=?", [$t], 'uebersetzungen'), 'k'));
+    $miss = array_filter(array_column(rows("SELECT book_id||'.'||chapter||'.'||verse k FROM verses"), 'k'), fn($k) => !isset($have[$k]));
+    echo "       $t ohne Urtextvers: ", count($miss), ' ', implode(' ', array_slice($miss, 0, 6)), "\n";
+}
+$at = fn(string $sql) => rows($sql, [], 'at');
+check('1. Mose 1,1 hat 7 Wörter', count($at('SELECT 1 FROM words w JOIN verses v ON v.id=w.verse_id WHERE v.book_id=101 AND v.chapter=1 AND v.verse=1')) === 7);
+check('1. Mose hat 50 Kapitel', (int)$at('SELECT COUNT(DISTINCT chapter) n FROM verses WHERE book_id=101')[0]['n'] === 50);
+$u = array_filter($at('SELECT DISTINCT morph_code m FROM words'), fn($r) => morph_de($r['m']) === null);
+check('Hebräische Grammatik bekannt ' . implode(' ', array_slice(array_column($u, 'm'), 0, 8)), !$u);
+$d = $at('SELECT v.chapter c, v.verse v FROM verses v LEFT JOIN verse_texts t ON t.book_id=v.book_id AND t.chapter=v.chapter AND t.verse=v.verse WHERE t.text IS NULL AND v.id NOT IN (SELECT verse_id FROM verse_map)');
+check('Luther zu jedem hebräischen Vers ' . implode(' ', array_map(fn($x) => $x['c'] . ',' . $x['v'], $d)), !$d);
+check('5 Bücher Mose mit Urtext', (int)$at('SELECT COUNT(DISTINCT book_id) n FROM verses')[0]['n'] === 5);
+check('Stelle 5. Mose 6,4', reference('5. Mose 6,4') === ['5mo', 6, 4]);
+check('Elberfelder 1. Mose 32 hebräisch gezählt', count(german('elb1905', 101, 32)) === 33);
+check('Textbibel 5. Mose 5,21', str_contains(german('textbibel', 105, 5, 21)[0]['text'] ?? '', 'Verlangen'));
+check('39 AT-Bücher', (int)array_sum(array_column(otRows('SELECT COUNT(DISTINCT book_id) n FROM verses'), 'n')) === 39);
+$u = array_filter(otRows('SELECT DISTINCT morph_code m FROM words'), fn($r) => morph_de($r['m']) === null);
+check('AT-Grammatik in allen Dateien ' . implode(' ', array_slice(array_column($u, 'm'), 0, 8)), !$u);
+check('Psalm 3 hat 9 Verse', count(german('lut1912', 119, 3)) === 9);
+check('Joel hat 4 Kapitel', reference('Joel 4,1') === ['joel', 4, 1]);
+check('Elberfelder Maleachi 3 hebräisch gezählt', count(german('elb1905', 139, 3)) === 24);
+$found = fn(string $q) => array_column(search($q, 1)['words'], 'strong');
+check('Hebräisch ohne Punkte', in_array('H2617A', $found('חסד'), true));
+check('Hebräische Umschrift', in_array('H7965G', $found('shalom'), true));
+check('Stelle 1. Mose 1,1', reference('1. Mose 1,1') === ['1mo', 1, 1]);
+exit($bad ? 1 : 0);
