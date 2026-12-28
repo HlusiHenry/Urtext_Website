@@ -1,0 +1,4 @@
+data/reports.sqlite
+.env
+.DS_Store
+*.log
