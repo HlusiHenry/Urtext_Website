@@ -20,7 +20,7 @@ try {
     if ($r === 'report') {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail(400, 'Nur als POST');
         $type = $_POST['type'] ?? ''; $id = $_POST['id'] ?? ''; $text = $_POST['text'] ?? '';
-        if ($type !== 'wort' || !is_string($id) || !preg_match('/^[GH]\d{4}[A-Za-z]?$/', $id) || !is_string($text) || !preg_match('/^.{1,1000}$/su', trim($text))) fail(400, 'Ungültige Meldung');
+        if ($type !== 'wort' || !is_string($id) || !preg_match('/^[GH]\d{4,5}[A-Za-z]?$/', $id) || !is_string($text) || !preg_match('/^.{1,1000}$/su', trim($text))) fail(400, 'Ungültige Meldung');
         $db = new PDO('sqlite:' . __DIR__ . '/../data/reports.sqlite', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
         $db->exec('CREATE TABLE IF NOT EXISTS reports(at INT, who TEXT, type TEXT, id TEXT, text TEXT)');
         // Besucher nur als Prüfsumme, für höchstens 5 Meldungen pro Stunde
@@ -77,7 +77,7 @@ try {
         $data = search($q, isset($_GET['page']) ? num('page') : 1);
     } elseif ($r === 'word') {
         $s = $_GET['strong'] ?? '';
-        if (!is_string($s) || !preg_match('/^[GH]\d{4}[A-Za-z]?$/', $s)) fail(400, 'Ungültige Strong-Nummer');
+        if (!is_string($s) || !preg_match('/^[GH]\d{4,5}[A-Za-z]?$/', $s)) fail(400, 'Ungültige Strong-Nummer');
         $dbs = $s[0] === 'H' ? OT_DBS : ['bible'];
         $all = fn(string $sql) => array_merge(...array_map(fn($d) => rows($sql, [$s], $d), $dbs));
         $from = 'FROM words w JOIN verses v ON v.id=w.verse_id JOIN books b ON b.id=v.book_id WHERE w.strong=?';
