@@ -98,6 +98,12 @@ async function render() {
     catch (e) { if (mine === turn) main.replaceChildren(el('h1', { textContent: 'Nicht gefunden' }), el('p', { textContent: e.message })); }
     return;
   }
+  if (isBook() && book.code !== page) {
+    $('#back').hidden = false;
+    $('#title').textContent = 'Bücher';
+    main.replaceChildren(el('h1', { textContent: 'Buch nicht gefunden' }), el('p', {}, link({ name: 'Zur Buchübersicht', url: './' })));
+    return scrollTo(0, 0);
+  }
   $('#back').hidden = !v && ch === 1;
   $('#title').textContent = v ? `${book.name_de} ${ch},${v}` : `${book.name_de} ${ch}`;
   try {
@@ -108,7 +114,7 @@ async function render() {
     if (v) save('study', path());
     if (mine !== turn) return;
     v ? study(data) : read(book, ch, data);
-  } catch (e) { if (mine === turn) main.replaceChildren(el('p', { textContent: 'Konnte nicht laden: ' + e.message })); }
+  } catch (e) { if (mine === turn) main.replaceChildren(el('p', { textContent: e.message.startsWith('Ungültiger Wert') ? (v ? 'Vers nicht gefunden' : 'Kapitel nicht gefunden') : 'Konnte nicht laden: ' + e.message })); }
   scrollTo(0, 0);
 }
 
@@ -442,7 +448,9 @@ function verseTools(url, name) {
   const tray = el('div', { className: 'tray' }, cmp, button('Markieren / Notiz', () => editMark(url, name, () => paint(verse, url))), button('Teilen', () => share(name, url)));
   const toggle = el('button', { className: 'icon quiet', ariaLabel: 'Werkzeuge', innerHTML: icon('M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17a2.1 2.1 0 0 0 3 3l5.3-5.3a4 4 0 0 0 5.2-5.2L15 12l-3-3z'), onclick: () => toggle.setAttribute('aria-expanded', tray.classList.toggle('out')) });
   toggle.setAttribute('aria-expanded', 'false');
-  verse.after(el('div', { className: 'viewbar' }, toggle, tray), out, crossRefs(code, ch, v));
+  verse.after(el('div', { className: 'viewbar' }, toggle, tray), out);
+  // Querverweise stehen unter den Wortkarten
+  $('#main > .grid').after(crossRefs(code, ch, v));
 }
 function crossRefs(book, ch, v) {
   const list = el('div');
@@ -490,3 +498,6 @@ function offlineButton(book) {
   return b;
 }
 navigator.serviceWorker?.register('sw.js').catch(() => {});
+// Beim allerersten Besuch lädt die Seite, bevor der Service Worker aktiv ist: Geladenes nachträglich speichern
+if (navigator.serviceWorker && !navigator.serviceWorker.controller) navigator.serviceWorker.ready.then(r => setTimeout(() =>
+  r.active.postMessage(performance.getEntriesByType('resource').map(e => e.name)), 2000));
